@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Quill editor — dark mode (matches Document studio “Create document” light text on slate) */
+.dark .rich-text-quill .ql-toolbar.ql-snow {
+  background-color: rgb(30 41 59) !important;
+  border-color: rgb(71 85 105) !important;
+}
+
+.dark .rich-text-quill .ql-container.ql-snow {
+  background-color: rgb(15 23 42 / 0.85) !important;
+  border-color: rgb(71 85 105) !important;
+}
+
+.dark .rich-text-quill .ql-editor {
+  color: rgb(241 245 249) !important;
+  background-color: transparent !important;
+}
+
+.dark .rich-text-quill .ql-editor a {
+  color: rgb(165 180 252) !important;
+}
+
+.dark .rich-text-quill .ql-editor.ql-blank::before {
+  color: rgb(148 163 184) !important;
+}
+
+.dark .rich-text-quill .ql-snow .ql-stroke {
+  stroke: rgb(203 213 225) !important;
+}
+
+.dark .rich-text-quill .ql-snow .ql-fill {
+  fill: rgb(203 213 225) !important;
+}
+
+.dark .rich-text-quill .ql-snow .ql-picker {
+  color: rgb(241 245 249) !important;
+}
+
+.dark .rich-text-quill .ql-snow .ql-picker-options {
+  background-color: rgb(30 41 59) !important;
+  border-color: rgb(71 85 105) !important;
+}
+
+.dark .rich-text-quill .ql-snow .ql-picker-item.ql-selected,
+.dark .rich-text-quill .ql-snow .ql-picker-item:hover {
+  color: rgb(241 245 249) !important;
+}
+
+.dark .rich-text-editor-root {
+  background-color: rgb(30 41 59 / 0.8) !important;
+}
+

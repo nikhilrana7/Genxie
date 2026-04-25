@@ -1,197 +1,264 @@
 import axios from 'axios';
+import { buildDocumentPrompt, buildSystemPrompt } from '../../lib/documentPrompts';
+import {
+  cleanGeneratedHtml,
+  extractTitleFromHtml,
+  getDocumentFontFamily,
+  wrapGeneratedHtml,
+} from '../../lib/documentGeneration';
 
-function buildGenerationInstructions({
-  prompt,
-  pages,
-  documentType = 'Report',
-  tone = 'Formal',
-  titleHint = '',
-}) {
-  const wordsPerPage = 500;
-  const totalWords = pages * wordsPerPage;
-  const titleLine = titleHint?.trim()
-    ? `Preferred document title (use as <h1> unless inappropriate): ${titleHint.trim()}.`
-    : '';
-
-  return `You are a professional document writer.
-
-Document type: ${documentType}
-Writing tone: ${tone}
-${titleLine}
-
-User request / topic:
-${prompt.trim()}
-
-Requirements:
-- Output a single well-formatted document using HTML only (no markdown fences).
-- Use: an <h1> for the main title, <h2> for major sections, <p> for paragraphs, <ul>/<li> where lists help.
-- Match the requested tone (${tone}) and document type (${documentType}).
-- Target roughly ${totalWords} words total (about ${pages} A4 pages at ~${wordsPerPage} words per page).
-- Include: introduction, several substantive sections, and a conclusion appropriate for ${documentType}.
-- Approximately every ${wordsPerPage} words, insert: <div class="page-break"></div> for natural pagination.
-- Ensure strong readability and coherent flow.`;
+function normalizeMode(value) {
+  const normalized = String(value || process.env.AI_PROVIDER || 'hybrid').toLowerCase();
+  if (['gemini', 'ollama', 'hybrid'].includes(normalized)) return normalized;
+  return 'hybrid';
 }
 
-// Helper function to generate a formatted document
-export const getFormattedDocument = async (prompt, pages, options = {}) => {
-  const { documentType, tone, title } = options;
-
-  // Prefer a server-only key. Fall back to NEXT_PUBLIC_* for legacy setups.
-  const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-  // Default preference: gemini-1.5-flash (cost-efficient). Override with GEMINI_MODEL in `.env.local`.
+function getGeminiModelCandidates() {
   const preferredModel = process.env.GEMINI_MODEL;
-  const modelCandidates = [
+  return [
     preferredModel,
     'gemini-1.5-flash',
     'gemini-1.5-flash-001',
     'gemini-2.0-flash',
   ].filter(Boolean);
+}
 
-  if (!apiKey) {
-    const err = new Error('Missing Gemini API key. Set GEMINI_API_KEY (recommended) or NEXT_PUBLIC_GEMINI_API_KEY.');
-    err.code = 'MISSING_GEMINI_API_KEY';
+async function callOllamaModel({
+  baseUrl,
+  model,
+  instructionText,
+  documentType,
+  temperature = 0.7,
+}) {
+  const response = await fetch(`${baseUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      stream: false,
+      messages: [
+        { role: 'system', content: buildSystemPrompt(documentType) },
+        { role: 'user', content: instructionText },
+      ],
+      options: {
+        temperature: Number.isFinite(temperature) ? temperature : 0.7,
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errorPayload = await response.json().catch(() => null);
+    const err = new Error(`Ollama (${model}) request failed with status ${response.status}.`);
+    err.status = response.status;
+    err.upstream = errorPayload;
     throw err;
   }
 
+  const data = await response.json();
+  const text =
+    data?.message?.content ||
+    data?.response ||
+    data?.choices?.[0]?.message?.content ||
+    '';
+
+  if (!String(text).trim()) {
+    const err = new Error(`Ollama (${model}) returned empty content.`);
+    err.upstream = data;
+    throw err;
+  }
+
+  return { text, upstream: data };
+}
+
+async function callGeminiModel({ apiKey, model, instructionText }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const requestBody = {
+    contents: [
+      {
+        parts: [{ text: instructionText }],
+      },
+    ],
+  };
+
+  const response = await axios.post(url, requestBody, {
+    headers: { 'Content-Type': 'application/json' },
+    params: { key: apiKey },
+  });
+
+  const text = response?.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  if (!String(text).trim()) {
+    const err = new Error(`Gemini model ${model} returned empty content.`);
+    err.upstream = response?.data;
+    throw err;
+  }
+
+  return { text, upstream: response.data };
+}
+
+async function getGenerationResult({ prompt, pages, documentType, tone, title, mode, length }) {
+  const instructionText = buildDocumentPrompt({
+    prompt,
+    pages,
+    documentType,
+    tone,
+    length,
+    titleHint: title,
+  });
+
+  const normalizedMode = normalizeMode(mode);
+  const ollamaBaseUrl = (process.env.OLLAMA_BASE_URL || 'http://localhost:11434').replace(/\/$/, '');
+  const primaryModel = process.env.OLLAMA_MODEL || 'mistral:7b';
+  const secondaryModel = process.env.OLLAMA_FALLBACK_MODEL || 'phi3:mini';
+  const ollamaTemperature = Number(process.env.OLLAMA_TEMPERATURE || 0.7);
+  const apiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+  const geminiModels = getGeminiModelCandidates();
+
+  const attempts = [];
+
+  const tryOllama = async (model) => {
+    try {
+      const result = await callOllamaModel({
+        baseUrl: ollamaBaseUrl,
+        model,
+        instructionText,
+        documentType,
+        temperature: ollamaTemperature,
+      });
+      return { ...result, provider: 'ollama', model };
+    } catch (error) {
+      attempts.push({ provider: 'ollama', model, error });
+      return null;
+    }
+  };
+
+  const tryGemini = async (model) => {
+    if (!apiKey) {
+      attempts.push({
+        provider: 'gemini',
+        model,
+        error: new Error('Missing Gemini API key. Set GEMINI_API_KEY or NEXT_PUBLIC_GEMINI_API_KEY.'),
+      });
+      return null;
+    }
+
+    try {
+      const result = await callGeminiModel({
+        apiKey,
+        model,
+        instructionText,
+      });
+      return { ...result, provider: 'gemini', model };
+    } catch (error) {
+      attempts.push({ provider: 'gemini', model, error });
+      return null;
+    }
+  };
+
+  if (normalizedMode === 'gemini') {
+    for (const model of geminiModels) {
+      const result = await tryGemini(model);
+      if (result) return result;
+    }
+  } else if (normalizedMode === 'ollama') {
+    const primary = await tryOllama(primaryModel);
+    if (primary) return primary;
+
+    const backup = await tryOllama(secondaryModel);
+    if (backup) return backup;
+  } else {
+    const primary = await tryOllama(primaryModel);
+    if (primary) return primary;
+
+    const backup = await tryOllama(secondaryModel);
+    if (backup) return backup;
+
+    for (const model of geminiModels) {
+      const result = await tryGemini(model);
+      if (result) return result;
+    }
+  }
+
+  const finalError = new Error('All AI providers failed to generate the document.');
+  finalError.attempts = attempts.map(({ provider, model, error }) => ({
+    provider,
+    model,
+    status: error?.status || error?.response?.status,
+    message: error?.message || 'Unknown error',
+    upstream: error?.upstream || error?.response?.data,
+  }));
+  finalError.upstream = attempts.at(-1)?.error?.upstream || attempts.at(-1)?.error?.response?.data;
+  throw finalError;
+}
+
+export const getFormattedDocument = async (prompt, pages, options = {}) => {
+  const { documentType, tone, title, provider, length } = options;
+
   try {
-    const instructionText = buildGenerationInstructions({
+    const result = await getGenerationResult({
       prompt,
       pages,
       documentType,
       tone,
-      titleHint: title,
+      title,
+      mode: provider,
+      length,
     });
 
-    const requestBody = {
-      contents: [
-        {
-          parts: [{ text: instructionText }],
-        },
-      ],
+    const processedText = cleanGeneratedHtml(result.text);
+    const styledHtml = wrapGeneratedHtml(processedText, getDocumentFontFamily(documentType));
+    const extractedTitle = extractTitleFromHtml(result.text, 'Generated Document');
+
+    return {
+      formattedText: styledHtml,
+      title: extractedTitle,
     };
-
-    let response;
-    let lastError;
-
-    for (const model of modelCandidates) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-      try {
-        response = await axios.post(url, requestBody, {
-          headers: { 'Content-Type': 'application/json' },
-          params: { key: apiKey },
-        });
-        break;
-      } catch (e) {
-        lastError = e;
-        // If model not found, try the next candidate.
-        if (e?.response?.status === 404) continue;
-        throw e;
-      }
-    }
-
-    if (!response) throw lastError || new Error('Gemini API request failed.');
-
-    if (response.data && response.data.candidates && response.data.candidates[0].content) {
-      const formattedText = response.data.candidates[0].content.parts[0].text;
-
-      // Add formatting for the synopsis
-      if (String(prompt).toLowerCase().includes('synopsis') || documentType === 'Synopsis') {
-        const sections = [
-          'Introduction',
-          'Problem Statement',
-          'Literature Review',
-          'Proposed Solution',
-          'Project Scope',
-          'Modules and Functionalities',
-          'Expected Results',
-          'Conclusion'
-        ];
-        const formattedSections = sections.map(section => `<h2>${section}</h2><p>${formattedText}</p>`).join('');
-        const styledHtml = `<div style="font-family: Times New Roman; line-height: 1.5; margin: 1 inch;">${formattedSections}</div>`;
-        
-        return {
-          formattedText: styledHtml,
-          title: 'Generated Synopsis',
-        };
-      }
-
-      const processedText = formattedText
-  .replace(/<div class="page-break"><\/div>/g, '<p class="page-break">&nbsp;</p>')
-  .replace(/<h1>(.*?)<\/h1>/g, '<h1 class="text-3xl font-bold mb-4">$1</h1>')
-  .replace(/<h2>(.*?)<\/h2>/g, '<h2 class="text-2xl font-bold mb-3">$1</h2>')
-  .replace(/<p>/g, '<p class="mb-4">')
-  .replace(/```html/g, '')
-  .replace(/```/g, ''); 
-
-        
-
-      const styledHtml = `
-        <div style="font-family: Arial, sans-serif; line-height: 1.6;">
-          ${processedText}
-        </div>
-      `;
-
-      const titleMatch = formattedText.match(/<h1.*?>(.*?)<\/h1>/);
-      const title = titleMatch ? titleMatch[1] : 'Generated Document';
-
-      return {
-        formattedText: styledHtml,
-        title: title,
-      };
-    } else {
-      throw new Error('Unexpected response structure');
-    }
   } catch (error) {
-    // Preserve as much upstream error context as possible for debugging.
-    const status = error?.response?.status;
-    const data = error?.response?.data;
-    const message = status
-      ? `Gemini API request failed with status ${status}.`
-      : 'Gemini API request failed.';
-
-    const err = new Error(message);
+    const err = new Error(error?.message || 'Document generation failed.');
     err.cause = error;
-    err.status = status;
-    err.upstream = data;
+    err.attempts = error?.attempts;
+    err.status = error?.status || error?.response?.status;
+    err.upstream = error?.upstream || error?.response?.data;
     throw err;
   }
 };
 
-// API route handler
 export default async function handler(req, res) {
-    if (req.method === 'POST') {
-    const { prompt, pages, documentType, tone, title, length } = req.body || {};
-
-    const trimmed = typeof prompt === 'string' ? prompt.trim() : '';
-    let pageCount = Number(pages);
-    if (!Number.isFinite(pageCount) || pageCount < 1) {
-      const len = typeof length === 'string' ? length : '';
-      const map = { short: 1, medium: 2, long: 4 };
-      pageCount = map[len] ?? 1;
-    }
-
-    if (!trimmed) {
-      return res.status(400).json({ error: 'Please enter a description or prompt for your document.' });
-    }
-
-    try {
-      const result = await getFormattedDocument(trimmed, pageCount, {
-        documentType: documentType || 'Report',
-        tone: tone || 'Formal',
-        title: typeof title === 'string' ? title : '',
-      });
-      return res.status(200).json(result);
-    } catch (error) {
-      const status = typeof error?.status === 'number' ? error.status : undefined;
-      return res.status(500).json({
-        error: 'Failed to generate the document',
-        details: error?.message || 'Unknown error',
-        upstreamStatus: status,
-        upstream: error?.upstream,
-      });
-    }
-  } else {
+  if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST']);
     return res.status(405).json({ error: `Method ${req.method} Not Allowed` });
+  }
+
+  const { prompt, pages, documentType, tone, title, length, provider } = req.body || {};
+
+  const trimmed = typeof prompt === 'string' ? prompt.trim() : '';
+  let pageCount = Number(pages);
+  if (!Number.isFinite(pageCount) || pageCount < 1) {
+    const len = typeof length === 'string' ? length : '';
+    const map = { short: 1, medium: 2, long: 4 };
+    pageCount = map[len] ?? 1;
+  }
+
+  if (!trimmed) {
+    return res.status(400).json({ error: 'Please enter a description or prompt for your document.' });
+  }
+
+  try {
+    const result = await getFormattedDocument(trimmed, pageCount, {
+      documentType: documentType || 'Report',
+      tone: tone || 'Formal',
+      title: typeof title === 'string' ? title : '',
+      provider: typeof provider === 'string' ? provider : '',
+      length: typeof length === 'string' ? length : 'medium',
+    });
+    return res.status(200).json(result);
+  } catch (error) {
+    const status = typeof error?.status === 'number' ? error.status : undefined;
+    return res.status(500).json({
+      error: 'Failed to generate the document',
+      details: error?.message || 'Unknown error',
+      attempts: error?.attempts,
+      upstreamStatus: status,
+      upstream: error?.upstream,
+    });
   }
 }

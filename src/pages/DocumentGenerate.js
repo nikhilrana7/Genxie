@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { Moon, Sun, FileEdit } from 'lucide-react';
+import { Moon, Sun, FileEdit, Sparkles, WandSparkles, Layers3, PenLine, Download } from 'lucide-react';
+import { motion } from 'framer-motion';
 
 import RichTextEditor from '../components/RichTextEditor';
 import Navbar from '../components/Navbar';
@@ -42,9 +43,8 @@ export default function DocumentGenerate() {
   const [validationError, setValidationError] = useState('');
   const [statusError, setStatusError] = useState('');
   const [statusSuccess, setStatusSuccess] = useState('');
-  const [isDark, setIsDark] = useState(false);
+  const [isDark, setIsDark] = useState(true);
   const [copyDone, setCopyDone] = useState(false);
-  /** Optional override for downloaded file base name (no extension) */
   const [exportFileName, setExportFileName] = useState('');
 
   useEffect(() => {
@@ -66,8 +66,16 @@ export default function DocumentGenerate() {
 
   const wordCount = useMemo(() => countWordsPlain(documentContent), [documentContent]);
   const charCount = useMemo(() => countCharactersPlain(documentContent), [documentContent]);
-
   const hasContent = Boolean(documentContent?.trim());
+
+  const productivityStats = useMemo(
+    () => [
+      { label: 'Prompt ready', value: prompt.trim() ? 'Yes' : 'Not yet' },
+      { label: 'Live words', value: String(wordCount) },
+      { label: 'Export formats', value: 'PDF / DOCX / TXT' },
+    ],
+    [prompt, wordCount]
+  );
 
   const resolvedExportBase = useMemo(
     () => sanitizeFileBase(exportFileName.trim() || documentTitle.trim() || 'document'),
@@ -151,27 +159,73 @@ export default function DocumentGenerate() {
     downloadPlainText(documentContent, resolvedExportBase);
   }, [documentContent, resolvedExportBase, hasContent]);
 
+  const guidanceCards = [
+    {
+      icon: WandSparkles,
+      title: 'Sharper prompts',
+      text: 'Guided inputs with clearer hierarchy and less visual noise.',
+    },
+    {
+      icon: Layers3,
+      title: 'Stronger contrast',
+      text: 'A deeper tone that makes controls, states, and content easier to scan.',
+    },
+    {
+      icon: Download,
+      title: 'Faster exporting',
+      text: 'Lighter interaction states that keep downloads and copy actions obvious.',
+    },
+  ];
+
   return (
     <div
-      className={`min-h-screen bg-gradient-to-br from-slate-100 via-indigo-50/80 to-violet-100/90 pb-28 transition-colors dark:from-slate-950 dark:via-slate-900 dark:to-slate-950`}
+      className={`relative min-h-screen overflow-hidden pb-28 transition-colors ${
+        isDark ? 'bg-[#08111f] text-slate-100' : 'bg-[radial-gradient(circle_at_top_left,_rgba(219,234,254,0.85),_transparent_34%),radial-gradient(circle_at_top_right,_rgba(199,210,254,0.8),_transparent_30%),linear-gradient(180deg,_rgba(248,250,252,1)_0%,_rgba(241,245,249,1)_100%)] text-slate-900'
+      }`}
     >
-      <header className="border-b border-slate-200/80 bg-white/70 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80">
+      <div className="pointer-events-none absolute inset-0">
+        {isDark ? (
+          <>
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(59,130,246,0.24),_transparent_32%),radial-gradient(circle_at_top_right,_rgba(168,85,247,0.18),_transparent_28%),linear-gradient(180deg,_rgba(15,23,42,0.96)_0%,_rgba(8,17,31,1)_100%)]" />
+            <div className="absolute left-[-8rem] top-20 h-72 w-72 animate-[pulse_10s_ease-in-out_infinite] rounded-full bg-cyan-400/10 blur-3xl" />
+            <div className="absolute right-[-6rem] top-40 h-80 w-80 animate-[pulse_14s_ease-in-out_infinite] rounded-full bg-violet-500/10 blur-3xl" />
+            <div className="absolute bottom-0 left-1/2 h-64 w-[34rem] -translate-x-1/2 rounded-full bg-indigo-500/10 blur-3xl" />
+          </>
+        ) : (
+          <>
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(96,165,250,0.18),_transparent_35%),radial-gradient(circle_at_top_right,_rgba(129,140,248,0.18),_transparent_30%)]" />
+            <div className="absolute left-[-8rem] top-20 h-72 w-72 animate-[pulse_10s_ease-in-out_infinite] rounded-full bg-sky-300/20 blur-3xl" />
+            <div className="absolute right-[-6rem] top-40 h-80 w-80 animate-[pulse_14s_ease-in-out_infinite] rounded-full bg-indigo-300/20 blur-3xl" />
+            <div className="absolute bottom-0 left-1/2 h-64 w-[34rem] -translate-x-1/2 rounded-full bg-blue-200/30 blur-3xl" />
+          </>
+        )}
+      </div>
+
+      <header
+        className={`sticky top-0 z-30 border-b backdrop-blur-xl ${
+          isDark ? 'border-white/10 bg-slate-950/60' : 'border-slate-200/80 bg-white/75'
+        }`}
+      >
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-md">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-400 via-blue-500 to-violet-500 text-white shadow-[0_10px_30px_rgba(59,130,246,0.35)] ring-1 ring-white/20">
               <FileEdit className="h-5 w-5" aria-hidden />
             </div>
             <div>
-              <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white sm:text-xl">
+              <p className={`text-xs font-semibold uppercase tracking-[0.28em] ${isDark ? 'text-cyan-200/80' : 'text-sky-700'}`}>Workspace</p>
+              <h1 className={`text-lg font-semibold tracking-tight sm:text-xl ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 Document studio
               </h1>
-              <p className="text-sm text-slate-500 dark:text-slate-400">Generate, refine, and export</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setIsDark((d) => !d)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium shadow-lg transition duration-300 hover:-translate-y-0.5 ${
+              isDark
+                ? 'border-white/10 bg-white/5 text-slate-100 shadow-black/20 hover:border-cyan-300/40 hover:bg-white/10'
+                : 'border-slate-200 bg-white text-slate-800 shadow-slate-200/60 hover:border-sky-300 hover:bg-slate-50'
+            }`}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
           >
             {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -181,9 +235,72 @@ export default function DocumentGenerate() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <motion.section
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.55, ease: 'easeOut' }}
+          className={`mb-8 overflow-hidden rounded-[2rem] border p-6 shadow-[0_20px_80px_rgba(0,0,0,0.28)] backdrop-blur-xl sm:p-8 ${
+            isDark ? 'border-white/10 bg-white/5' : 'border-slate-200/80 bg-white/75 shadow-slate-200/50'
+          }`}
+        >
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+            <div className="max-w-3xl">
+              <div
+                className={`mb-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.24em] ${
+                  isDark
+                    ? 'border-cyan-300/20 bg-cyan-300/10 text-cyan-100'
+                    : 'border-sky-300/30 bg-sky-100 text-sky-800'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                Smarter document generation
+              </div>
+              <h2 className={`max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl lg:text-5xl ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                Draft, refine, and export documents from one polished command center.
+              </h2>
+              <p className={`mt-4 max-w-2xl text-sm leading-7 sm:text-base ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                Shape the prompt, pick the tone, and generate a structured document with better visual rhythm,
+                smoother interactions, and a more premium writing workspace.
+              </p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3 lg:w-[28rem]">
+              {productivityStats.map((item) => (
+                <div
+                  key={item.label}
+                  className={`rounded-2xl border p-4 shadow-lg ${
+                    isDark ? 'border-white/10 bg-slate-950/40 shadow-black/20' : 'border-slate-200/80 bg-white/80 shadow-slate-200/60'
+                  }`}
+                >
+                  <p className={`text-xs uppercase tracking-[0.22em] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{item.label}</p>
+                  <p className={`mt-2 text-sm font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>{item.value}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-6 grid gap-4 md:grid-cols-3">
+            {guidanceCards.map((card) => (
+              <div
+                key={card.title}
+                className={`group rounded-2xl border p-4 transition duration-300 hover:-translate-y-1 ${
+                  isDark
+                    ? 'border-white/10 bg-white/5 hover:border-cyan-300/30 hover:bg-white/[0.08]'
+                    : 'border-slate-200/80 bg-white/70 hover:border-sky-300 hover:bg-white'
+                }`}
+              >
+                <card.icon className={`h-5 w-5 transition-transform duration-300 group-hover:scale-110 ${isDark ? 'text-cyan-200' : 'text-sky-600'}`} />
+                <h3 className={`mt-3 text-sm font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>{card.title}</h3>
+                <p className={`mt-1 text-sm leading-6 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{card.text}</p>
+              </div>
+            ))}
+          </div>
+        </motion.section>
+
         <div className="grid gap-8 lg:grid-cols-12 lg:gap-10">
           <section className="lg:col-span-5">
             <GenerateFormPanel
+              isDark={isDark}
               documentTitle={documentTitle}
               onTitleChange={setDocumentTitle}
               prompt={prompt}
@@ -209,22 +326,33 @@ export default function DocumentGenerate() {
           </section>
 
           <section className="lg:col-span-7">
-            <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-6 shadow-lg shadow-slate-200/40 backdrop-blur-sm dark:border-slate-700 dark:bg-slate-900/90 dark:shadow-black/30">
-              <div className="mb-4 flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              className={`rounded-[2rem] border p-6 shadow-[0_20px_60px_rgba(0,0,0,0.28)] backdrop-blur-xl sm:p-7 ${
+                isDark ? 'border-white/10 bg-white/[0.06]' : 'border-slate-200/80 bg-white/80 shadow-slate-200/50'
+              }`}
+            >
+              <div className={`mb-4 flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between ${
+                isDark ? 'border-white/10' : 'border-slate-200/80'
+              }`}>
                 <div>
-                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Output</h2>
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Editable rich text — changes are included when you export.
+                  <div className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.22em] ${
+                    isDark ? 'border-cyan-300/20 bg-cyan-300/10 text-cyan-100' : 'border-sky-300/30 bg-sky-100 text-sky-800'
+                  }`}>
+                    <PenLine className="h-3.5 w-3.5" aria-hidden />
+                    Output studio
+                  </div>
+                  <h2 className={`mt-3 text-lg font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>Editable result</h2>
+                  <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                    Changes here are included in every export, so the editor stays fully in your control.
                   </p>
                 </div>
                 {hasContent && (
-                  <div className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-300">
-                    <span className="rounded-lg bg-slate-100 px-2.5 py-1 dark:bg-slate-800">
-                      Words: <strong className="font-semibold text-slate-900 dark:text-white">{wordCount}</strong>
+                  <div className={`flex flex-wrap gap-3 text-xs ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                    <span className={`rounded-full border px-3 py-1.5 ${isDark ? 'border-white/10 bg-white/5' : 'border-slate-200 bg-slate-50'}`}>
+                      Words: <strong className={`font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>{wordCount}</strong>
                     </span>
-                    <span className="rounded-lg bg-slate-100 px-2.5 py-1 dark:bg-slate-800">
-                      Characters:{' '}
-                      <strong className="font-semibold text-slate-900 dark:text-white">{charCount}</strong>
+                    <span className={`rounded-full border px-3 py-1.5 ${isDark ? 'border-white/10 bg-white/5' : 'border-slate-200 bg-slate-50'}`}>
+                      Characters: <strong className={`font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>{charCount}</strong>
                     </span>
                   </div>
                 )}
@@ -232,26 +360,33 @@ export default function DocumentGenerate() {
 
               <div className="mb-4 space-y-3">
                 <StatusBanner
+                  isDark={isDark}
                   type="success"
                   message={statusSuccess}
                   onDismiss={statusSuccess ? () => setStatusSuccess('') : undefined}
                 />
                 <StatusBanner
+                  isDark={isDark}
                   type="error"
                   message={statusError}
                   onDismiss={statusError ? () => setStatusError('') : undefined}
                 />
               </div>
 
-              <div className="relative z-20 mb-4 space-y-3 rounded-xl border-2 border-indigo-200/80 bg-white/95 p-4 shadow-md ring-1 ring-slate-200/50 backdrop-blur-md dark:border-indigo-500/40 dark:bg-slate-900/95 dark:ring-slate-700/50">
-                <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                  Download file name &amp; export
-                </h3>
+              <div
+                className={`relative z-20 mb-4 space-y-3 rounded-3xl border p-4 shadow-lg ring-1 backdrop-blur-md ${
+                  isDark
+                    ? 'border-cyan-300/20 bg-slate-950/50 shadow-black/20 ring-white/5'
+                    : 'border-sky-200 bg-white/90 shadow-slate-200/50 ring-slate-200/40'
+                }`}
+              >
+                <h3 className={`text-sm font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>Download file name &amp; export</h3>
                 <ExportFilenameField
                   value={exportFileName}
                   onChange={setExportFileName}
-                  hint="No extension needed — we add .pdf, .docx, or .txt. If empty, your document title is used."
+                  hint="No extension needed. We add .pdf, .docx, or .txt automatically. If empty, your title is used."
                   placeholder={sanitizeFileBase(documentTitle || 'my-document', 'my-document')}
+                  isDark={isDark}
                 />
                 <OutputActions
                   onCopy={handleCopy}
@@ -260,21 +395,26 @@ export default function DocumentGenerate() {
                   onDownloadDocx={handleExportDocx}
                   disabled={!hasContent}
                   copyDone={copyDone}
-                  downloadTitle={`Download as “${resolvedExportBase}.[ext]”`}
+                  downloadTitle={`Download as "${resolvedExportBase}.[ext]"`}
+                  isDark={isDark}
                 />
                 {!hasContent && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Generate a document first — then copy and download buttons will activate.
+                  <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    Generate a document first, then copy and download buttons will activate.
                   </p>
                 )}
               </div>
 
-              <div className="max-h-[min(72vh,900px)] overflow-y-auto overflow-x-hidden rounded-xl border border-slate-200 bg-slate-50/30 dark:border-slate-600 dark:bg-slate-950/20">
-                <RichTextEditor value={documentContent} onChange={setDocumentContent} />
+              <div
+                className={`max-h-[min(72vh,900px)] overflow-y-auto overflow-x-hidden rounded-3xl border ${
+                  isDark ? 'border-white/10 bg-slate-950/40' : 'border-slate-200/80 bg-white'
+                }`}
+              >
+                <RichTextEditor value={documentContent} onChange={setDocumentContent} isDark={isDark} />
               </div>
 
               {!hasContent && !isLoading && (
-                <p className="mt-4 text-center text-sm text-slate-500 dark:text-slate-400">
+                <p className={`mt-4 text-center text-sm ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                   Generated content will appear here after you click &quot;Generate document&quot;.
                 </p>
               )}
@@ -283,8 +423,8 @@ export default function DocumentGenerate() {
         </div>
       </main>
 
-      <div className="fixed bottom-0 left-0 right-0 z-40 flex justify-center bg-white/90 py-2 backdrop-blur-md dark:bg-slate-900/90">
-        <Navbar />
+      <div className={`fixed bottom-0 left-0 right-0 z-40 flex justify-center py-2 backdrop-blur-xl ${isDark ? 'bg-slate-950/55' : 'bg-white/75'}`}>
+        <Navbar isDark={isDark} />
       </div>
     </div>
   );
